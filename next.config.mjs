@@ -19,7 +19,7 @@ const config = {
             value: 'nextjs-bridgeschool.vercel.app'
           }
         ],
-        destination: 'https://next-bridgeschool.vercel.app/:path*',
+        destination: 'https://rs7-bridgeschool.vercel.app/:path*',
         permanent: true
       },
       {
@@ -30,7 +30,7 @@ const config = {
             value: 'nextjs14-bridgeschool.vercel.app'
           }
         ],
-        destination: 'https://next-bridgeschool.vercel.app/:path*',
+        destination: 'https://rs7-bridgeschool.vercel.app/:path*',
         permanent: true
       },
       {
@@ -41,7 +41,7 @@ const config = {
             value: 'nextjs15-bridgeschool.vercel.app'
           }
         ],
-        destination: 'https://next-bridgeschool.vercel.app/:path*',
+        destination: 'https://rs7-bridgeschool.vercel.app/:path*',
         permanent: true
       }
     ]

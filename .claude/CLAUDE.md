@@ -115,3 +115,13 @@ Without `md:h-16`, the button will render correctly on mobile but collapse to 32
 
 ### Environment
 Two `.env` variants exist (`.env.locallocal`, `.env.localprod`) — the former `localdev` environment no longer exists. The dev scripts copy the right one to `.env` before starting. Required variables: `POSTGRES_URL`, `AUTH_SECRET`, `GITHUB_CLIENT_ID/SECRET`, `GOOGLE_CLIENT_ID/SECRET`, `GUEST_*_EMAIL/PASSWORD`.
+
+## Production
+
+- **Vercel project:** `rs7-bridgeschool` — https://rs7-bridgeschool.vercel.app. Relinked 2026-12-10 from the old repo `richardstuart007/next-bridgeschool` (same Vercel project, so domain and env vars carried over). Production branch `main`; every push to `main` deploys.
+- **GitHub repo:** `richardstuart007/rs7-bridgeschool` (public). `rs7-shared` installs from the public `github:richardstuart007/rs7-shared`, no token needed.
+- **Database:** Neon, host `ep-dry-dew-a48su4hd-pooler.us-east-1.aws.neon.tech`, database `verceldb`. Created through Vercel's Storage integration, which manages its env vars in Vercel — leave them alone. Shared with the old bridgeschool app (which no longer deploys). `.env.localprod` points at the same database.
+- **Crons:** none (no `vercel.json`).
+- **Sign-in:** next-auth with GitHub, Google, Facebook (OAuth callback URLs are for the live domain) plus guest accounts. `trustHost: true` in `src/root/auth.ts`.
+- **Production env vars (names only):** `POSTGRES_URL`, `POSTGRES_DATABASE_LOCATION`, `NEXT_PUBLIC_APPENV_DBHANDLER` (`VERCEL_PG`), `NEXT_PUBLIC_APPENV_ISDEV`, `NEXT_PUBLIC_APPENV_LOG_I`, `AUTH_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`, `GUEST_RICHARD_EMAIL`, `GUEST_RICHARD_PASSWORD`, `GUEST_NZBRIDGE_EMAIL`, `GUEST_NZBRIDGE_PASSWORD`.
+- **Local-only:** `NEXTAUTH_URL` (localhost; not needed in Vercel because of `trustHost`). Optional, unset everywhere: `NEXT_PUBLIC_APPENV_LOG_D` (debug logging), `CUSTOM_ENV` (passed through by next.config.mjs, unused). System: `NODE_ENV`.

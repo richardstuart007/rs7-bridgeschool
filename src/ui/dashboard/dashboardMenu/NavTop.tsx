@@ -12,6 +12,13 @@ import { useState, useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Bars3Icon, ArrowLeftIcon } from '@heroicons/react/24/outline'
 import NavDrawer from '@/src/ui/dashboard/dashboardMenu/NavDrawer'
+import { MyButton } from 'rs7-shared/MyButton'
+
+//
+//  Icon button look for the top bar: 40px square, transparent, grey on hover
+//  (md:h-10 / md:px-0 needed because MyButton defaults to h-6 md:h-8 / px-1 md:px-2)
+//
+const NAV_ICON_BUTTON_CLASS = 'h-10 md:h-10 w-10 px-0 md:px-0 rounded bg-transparent hover:bg-gray-100'
 
 interface Props {
   baseURL: string
@@ -49,21 +56,21 @@ export default function NavTop(props: Props) {
   return (
     <>
       <div className='flex items-center border-b border-gray-200 px-4 py-2'>
-        <button
+        <MyButton
           onClick={() => setDrawerOpen(true)}
-          className='flex h-10 w-10 items-center justify-center rounded hover:bg-gray-100'
+          overrideClass={NAV_ICON_BUTTON_CLASS}
           aria-label='Open menu'
         >
           <Bars3Icon className='h-6 w-6 text-gray-700' />
-        </button>
+        </MyButton>
         {backDestination && (
-          <button
+          <MyButton
             onClick={() => router.push(backDestination)}
-            className='flex h-10 w-10 items-center justify-center rounded hover:bg-gray-100'
+            overrideClass={NAV_ICON_BUTTON_CLASS}
             aria-label='Go back'
           >
             <ArrowLeftIcon className='h-5 w-5 text-gray-700' />
-          </button>
+          </MyButton>
         )}
         <span className='ml-3 text-sm font-semibold text-gray-700'>Bridge School</span>
       </div>

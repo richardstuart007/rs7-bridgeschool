@@ -5,12 +5,19 @@
 //==============================================================================================
 
 import { LEVELS, QUIZ_COLOR, VIDEO_COLOR, READ_COLOR } from '@/src/root/constants/colours'
+import { MyButton } from 'rs7-shared/MyButton'
+
+//
+//  Swatch look (h-auto md:h-auto because MyButton defaults to h-6 md:h-8); the colour
+//  constant is appended per swatch and supplies its own bg / hover:bg / text colour
+//
+const SWATCH_CLASS = 'w-full h-auto md:h-auto py-1 rounded text-xs font-semibold'
 
 export default function ColourTest() {
   const buttonColours = [
-    { label: 'Read',  cls: READ_COLOR },
-    { label: 'Video', cls: VIDEO_COLOR },
-    { label: 'Quiz',  cls: QUIZ_COLOR },
+    { label: 'Read',  overrideClass: `${SWATCH_CLASS} ${READ_COLOR}` },
+    { label: 'Video', overrideClass: `${SWATCH_CLASS} ${VIDEO_COLOR}` },
+    { label: 'Quiz',  overrideClass: `${SWATCH_CLASS} ${QUIZ_COLOR}` },
   ]
 
   return (
@@ -21,12 +28,9 @@ export default function ColourTest() {
           <div key={level.key} className={`p-3 rounded-lg ${level.color} space-y-2`}>
             <p className='text-xs font-bold'>{level.label}</p>
             {buttonColours.map(b => (
-              <button
-                key={b.label}
-                className={`w-full py-1 rounded text-xs font-semibold ${b.cls}`}
-              >
+              <MyButton key={b.label} overrideClass={b.overrideClass}>
                 {b.label}
-              </button>
+              </MyButton>
             ))}
           </div>
         ))}

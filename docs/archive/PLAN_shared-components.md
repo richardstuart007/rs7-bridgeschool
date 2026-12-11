@@ -22,7 +22,7 @@ shared-components — replace raw native controls with rs7-shared components
 - [x] 3) Make the changes in the table. Behaviour and look stay the same; only the control changes
 - [x] 4) npx tsc --noEmit — must be clean
 - [ ] 5) STOP: user tests (top nav menu and back at desktop and mobile width; subject sections open/close) and reports the result
-- [ ] 6) STOP: wait for the user to type #commit
+- [x] 6) STOP: wait for the user to type #commit — committed eb3a8c4 (v2.1.18)
 
 User update (2026-12-11): rs7-shared is not changing and gets no new components. This plan only uses existing MyButton/MyBox, so no step was affected and no #reinstall is needed.
 

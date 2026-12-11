@@ -7,12 +7,21 @@
 //    <= REFS_DIRECT_MAX references, otherwise behind a "References" link).
 //==============================================================================================
 
-import { useState } from 'react'
-import { ChevronDownIcon } from '@heroicons/react/24/outline'
 import { MyLink } from 'rs7-shared/MyLink'
+import MyBox from 'rs7-shared/MyBox'
 import { QUIZ_COLOR, VIDEO_COLOR, READ_COLOR, REFS_COLOR } from '@/src/root/constants/colours'
 import { REFS_DIRECT_MAX } from '@/src/lib/tableUtils'
 import { table_Subject, table_Reference } from '@/src/lib/tables/definitions'
+
+//
+//  MyBox overrides so the collapsible section looks as it did with its own toggle button:
+//  no border/padding/margin on the box, the level label styled as before, and the chevron
+//  to the LEFT of the label (MyBox renders label then chevron, so the row is reversed and
+//  packed to the left)
+//
+const SECTION_BOX_CLASS = 'p-0 md:p-0 mb-0 border-0'
+const SECTION_TITLE_CLASS = 'text-xxs md:text-sm font-bold text-gray-600 uppercase tracking-wide'
+const SECTION_TOGGLE_CLASS = 'flex flex-row-reverse justify-end items-center gap-1 mb-2 w-full text-left'
 
 interface Level {
   key: string
@@ -30,22 +39,16 @@ interface Props {
 export default function SubjectSection(props: Props) {
   const functionName = 'SubjectSection'
   const { level, subjects, refs } = props
-  const [isOpen, setIsOpen] = useState(true)
 
   return (
-    <div>
-      <button
-        onClick={() => setIsOpen(prev => !prev)}
-        className='flex items-center gap-1 mb-2 w-full text-left'
-      >
-        <ChevronDownIcon
-          className={`h-4 w-4 text-gray-500 transition-transform duration-200 ${isOpen ? 'rotate-0' : '-rotate-90'}`}
-        />
-        <h2 className='text-xxs md:text-sm font-bold text-gray-600 uppercase tracking-wide'>
-          {level.label}
-        </h2>
-      </button>
-      {isOpen && (
+    <MyBox
+      title={level.label}
+      collapsible
+      defaultOpen
+      className={SECTION_BOX_CLASS}
+      titleClass={SECTION_TITLE_CLASS}
+      toggleButtonClass={SECTION_TOGGLE_CLASS}
+    >
         <div className='flex flex-col gap-2'>
           {subjects.map(subject => {
             const subjectRefs = refs[subject.sb_sbid] ?? []
@@ -164,7 +167,6 @@ export default function SubjectSection(props: Props) {
             )
           })}
         </div>
-      )}
-    </div>
+    </MyBox>
   )
 }

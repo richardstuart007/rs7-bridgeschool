@@ -1,4 +1,15 @@
-export const COOKIE_NAME = 'BridgeCookie'
+import { SessionStorageKeyPrefix } from 'rs7-shared/constants'
+//
+//  Browser storage prefix — every key this app writes to localStorage, sessionStorage or a
+//  cookie starts with this (rs7_bs_), so the user can see which keys belong to their projects.
+//  Built from rs7-shared's umbrella prefix rs7_ plus this project's code bs_.
+//
+export const STORAGE_PREFIX = `${SessionStorageKeyPrefix}bs_`
+//
+//  Session cookie (holds co_ssid). Renamed from 'BridgeCookie' on 2026-12-15 — users with only
+//  the old cookie are signed out once.
+//
+export const COOKIE_NAME = `${STORAGE_PREFIX}bridge_cookie`
 export const Default_owner = 'Richard'
 export const Default_fedcountry = 'ZZ'
 export type ProviderType = 'email' | 'github' | 'google' | 'facebook'

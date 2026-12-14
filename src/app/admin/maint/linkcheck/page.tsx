@@ -9,13 +9,18 @@
 //  2) NOTES
 //    Progress is stored under STORAGE_KEY in localStorage; "Reset" clears it. `openLink` reuses
 //    a single named popup window so only one preview is open at a time.
+//
+//  3) CHANGE HISTORY
+//    2026-12-15 — STORAGE_KEY renamed 'linkcheck-status' → rs7_bs_linkcheck_status (saved
+//                 progress from before the rename is not carried over)
 //==============================================================================================
 
 import { useEffect, useState } from 'react'
 import { table_fetch, table_fetch_Props } from 'rs7-shared/table_fetch'
 import { MyButton } from 'rs7-shared/MyButton'
+import { STORAGE_PREFIX } from '@/src/root/constants/constants_other'
 
-const STORAGE_KEY = 'linkcheck-status'
+const STORAGE_KEY = `${STORAGE_PREFIX}linkcheck_status`
 
 type RowStatus = 'ok' | 'bad'
 type Filter = 'all' | 'unchecked' | 'ok' | 'bad'

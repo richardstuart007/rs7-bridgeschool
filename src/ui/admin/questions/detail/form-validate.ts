@@ -7,9 +7,14 @@
 //
 //    Returns:
 //      a StateSetup — { errors?, message } ; message is null when validation passes
+//
+//  3) CHANGE HISTORY
+//    2026-12-19 — a reference is required (qq_rfid = QQ_RFID_NONE is rejected), and it must
+//                 belong to the question's subject (rf_sbid = qq_sbid); record gains qq_sbid
 //==============================================================================================
 
 import { table_check } from 'rs7-shared/table_check'
+import { QQ_RFID_NONE } from '@/src/root/constants/constants_other'
 //
 //  Errors and Messages
 //
@@ -30,10 +35,11 @@ type Table = {
   qq_owner: string
   qq_subject: string
   qq_seq: number
+  qq_sbid: number
   qq_rfid: number
 }
 export default async function maint_detail_validate(record: Table): Promise<StateSetup> {
-  const { qq_qqid, qq_owner, qq_subject, qq_seq, qq_rfid } = record
+  const { qq_qqid, qq_owner, qq_subject, qq_seq, qq_sbid, qq_rfid } = record
   //
   // Initialise errors return
   //
@@ -57,18 +63,23 @@ export default async function maint_detail_validate(record: Table): Promise<Stat
     else if (exists.data.found) errors.qq_owner = ['questions must be unique']
   }
   //
-  //  Check for Add duplicate
+  //  Reference is required, and must be one of the question's subject's references
   //
-  if (qq_rfid > 0) {
+  if (qq_rfid === QQ_RFID_NONE) {
+    errors.qq_rfid = ['Choose a reference']
+  } else {
     const tableColumnValuePairs = [
       {
         table: 'trf_reference',
-        whereColumnValuePairs: [{ column: 'rf_rfid', value: qq_rfid }]
+        whereColumnValuePairs: [
+          { column: 'rf_rfid', value: qq_rfid },
+          { column: 'rf_sbid', value: qq_sbid }
+        ]
       }
     ]
     const exists = await table_check(tableColumnValuePairs)
     if (!exists.ok) errors.qq_rfid = [exists.error ?? 'Validation check failed']
-    else if (!exists.data.found) errors.qq_rfid = ['id must exist']
+    else if (!exists.data.found) errors.qq_rfid = ["Reference must belong to the question's subject"]
   }
   //
   // Return error messages

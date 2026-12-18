@@ -13,9 +13,15 @@
 //    Returns:
 //      a StateSetup — { errors?, message, databaseUpdated } ; databaseUpdated is true only
 //      after a successful write
+//
+//  3) CHANGE HISTORY
+//    2026-12-19 — subject (qq_sbid) read on the server before validation, for add and update,
+//                 so validation can check the reference belongs to it; on update, a changed
+//                 qq_rfid recounts rf_cntquestions for both the old and the new reference
 //==============================================================================================
 
 import { z } from 'zod'
+import { table_fetch } from 'rs7-shared/table_fetch'
 import { table_update } from 'rs7-shared/table_update'
 import { table_write } from 'rs7-shared/table_write'
 import Validate from '@/src/ui/admin/questions/detail/form-validate'
@@ -92,6 +98,18 @@ export async function Action(
   const qq_rfidString = formData.get('qq_rfid') as string | 0
   const qq_rfid = Number(qq_rfidString)
   //
+  //  The question's subject id, read here (not trusted from the form) for validation and add
+  //
+  const subjectRow = await fetch_OwnerSubject(qq_owner, qq_subject, functionName)
+  if (!subjectRow) {
+    return {
+      errors: undefined,
+      message: `Subject not found: ${qq_owner}/${qq_subject}`,
+      databaseUpdated: false
+    }
+  }
+  const qq_sbid: number = subjectRow.sb_sbid
+  //
   // Validate fields
   //
   const Table = {
@@ -99,6 +117,7 @@ export async function Action(
     qq_owner: qq_owner,
     qq_subject: qq_subject,
     qq_seq: qq_seq,
+    qq_sbid: qq_sbid,
     qq_rfid: qq_rfid
   }
   const errorMessages = await Validate(Table)
@@ -118,6 +137,18 @@ export async function Action(
     //
     if (qq_qqid !== 0) {
       //
+      //  The question's current reference, to recount it if the reference changes
+      //
+      const currentResult = await table_fetch({
+        caller: functionName,
+        table: 'tqq_questions',
+        columns: ['qq_rfid'],
+        whereColumnValuePairs: [{ column: 'qq_qqid', value: qq_qqid }],
+        skipCache: true
+      })
+      if (!currentResult.ok) throw new Error(currentResult.error ?? 'table_fetch failed')
+      const qq_rfidPrev: number = currentResult.data?.[0]?.qq_rfid ?? qq_rfid
+      //
       //  update parameters
       //
       const updateParams = {
@@ -132,6 +163,13 @@ export async function Action(
       }
       const updateResult = await table_update(updateParams)
       if (!updateResult.ok) throw new Error(updateResult.error ?? 'table_update failed')
+      //
+      //  Reference changed — recount questions on the old and the new reference
+      //
+      if (qq_rfidPrev !== qq_rfid) {
+        await update_rf_cntquestions(qq_rfidPrev, functionName)
+        await update_rf_cntquestions(qq_rfid, functionName)
+      }
     }
     //
     //  Write
@@ -141,12 +179,6 @@ export async function Action(
       //  Get next sequence if Add
       //
       qq_seq = await fetch_NextSeq(qq_owner, qq_subject, functionName)
-      //
-      //  Get the subject id
-      //
-      const row = await fetch_OwnerSubject(qq_owner, qq_subject)
-      const { sb_sbid } = row
-      const qq_sbid = sb_sbid
       //
       //  Write Parameters
       //

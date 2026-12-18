@@ -15,6 +15,15 @@
 //
 //  2) NOTES
 //    A `useCallback`-wrapped helper stays an arrow (can't become a hoisted declaration).
+//
+//  3) CHANGE HISTORY
+//    2026-12-19 — Reference dropdown starts blank (includeBlank) until the editor picks one;
+//                 a reference is now required (checked in form-validate)
+//    2026-12-19 — fetch_OwnerSubject called with (owner, subject, caller) — the caller was
+//                 passed first, so a new question's subject was never found and its
+//                 Reference list was always empty
+//    2026-12-19 — no longer stuck on "Loading...." when opened without an owner/subject; the
+//                 Owner/Subject dropdowns are shown instead
 //==============================================================================================
 
 import { useState, useActionState, useEffect, useCallback } from 'react'
@@ -63,17 +72,26 @@ export default function Form({
   const [qq_sbid, setqq_sbid] = useState(questionRecord?.qq_sbid || 0)
   const [qq_detail, setqq_detail] = useState(questionRecord?.qq_detail || '')
   const [qq_help, setqq_help] = useState(questionRecord?.qq_help || '')
-  const [qq_rfid, setqq_rfid] = useState<string | number>(questionRecord?.qq_rfid || 0)
+  //
+  //  No reference yet ('' — the dropdown's blank entry) until the editor picks one
+  //
+  const [qq_rfid, setqq_rfid] = useState<string | number>(questionRecord?.qq_rfid || '')
 
   const [loading, setLoading] = useState(true)
   //-------------------------------------------------------------------------
   //  Get the subject
   //-------------------------------------------------------------------------
   const getSubject = useCallback(async () => {
-    if (qq_owner === '' || qq_subject === '') return
+    //
+    //  Owner/subject not chosen yet — stop loading so their dropdowns are shown
+    //
+    if (qq_owner === '' || qq_subject === '') {
+      setLoading(false)
+      return
+    }
 
     try {
-      const row = await fetch_OwnerSubject(functionName, String(qq_owner), String(qq_subject))
+      const row = await fetch_OwnerSubject(String(qq_owner), String(qq_subject), functionName)
       if (row) {
         const { sb_sbid } = row
         setqq_sbid(sb_sbid)
@@ -274,7 +292,7 @@ export default function Form({
             optionLabel='rf_desc'
             optionValue='rf_rfid'
             overrideClass_Dropdown='w-96'
-            includeBlank={false}
+            includeBlank={true}
           />
           <MyInput id='qq_rfid' type='hidden' name='qq_rfid' value={qq_rfid} />
         </div>

@@ -2,9 +2,10 @@
 
 //==============================================================================================
 //  1) DESCRIPTION
-//    QuizExport — /owner "Quiz Export" tab: an Export button that writes every QUIZ_EXPORT_SETS
-//    set file plus the list file to QUIZ_EXPORT_FOLDER, then shows per-set results and the
-//    exact JSON text written to each file (read-only, for copying), or the error.
+//    QuizExport — /owner "Quiz Export" tab: a Help popover and an Export button that writes
+//    every QUIZ_EXPORT_SETS set file plus the list file to QUIZ_EXPORT_FOLDER, then shows the
+//    result (database, absolute folder, per-set table) and the exact JSON text written to each
+//    file (read-only, for copying), or the error.
 //
 //  2) NOTES
 //    No upload — the owner uploads the folder's files to Cloudflare R2 by hand; apps read them
@@ -20,23 +21,61 @@
 //                 "not set yet" while empty)
 //    2026-12-18 — help text rewritten as numbered steps naming the exported_data/quizsets
 //                 folder
+//    2026-12-18 — help moved to MyHelp items showing the absolute folder; output in
+//                 collapsible MyBox sections; absolute folder path shown
 //==============================================================================================
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import MyBox from 'rs7-shared/MyBox'
 import { MyButton } from 'rs7-shared/MyButton'
+import { HelpItem, MyHelp } from 'rs7-shared/MyHelp'
 import { MyTextarea } from 'rs7-shared/MyTextarea'
+import { QUIZ_EXPORT_LIST_FILENAME, QUIZ_EXPORT_R2_URL } from '@/src/root/constants/constants_other'
 import {
-  QUIZ_EXPORT_FOLDER,
-  QUIZ_EXPORT_LIST_FILENAME,
-  QUIZ_EXPORT_R2_URL
-} from '@/src/root/constants/constants_other'
-import { build_QuizExport, QuizExport_Result } from '@/src/ui/owner/quizExport/action'
+  build_QuizExport,
+  fetch_QuizExportFolder,
+  QuizExport_Result
+} from '@/src/ui/owner/quizExport/action'
 
 const functionName = 'QuizExport'
 
 export default function QuizExport() {
   const [exporting, setExporting] = useState<boolean>(false)
   const [exportResult, setExportResult] = useState<QuizExport_Result | null>(null)
+  const [exportFolderAbs, setExportFolderAbs] = useState<string>('')
+
+  //
+  //  Absolute export folder, for the help text — read once when the tab opens
+  //
+  useEffect(() => {
+    async function loadFolder() {
+      const folderAbs = await fetch_QuizExportFolder(functionName)
+      setExportFolderAbs(folderAbs)
+    }
+    loadFolder()
+  }, [])
+
+  //
+  //  Help items — built here because they show the fetched absolute folder
+  //
+  const helpItems: HelpItem[] = [
+    {
+      heading: 'What it does',
+      body: `Builds the question-set files for the bridgequiz-native app: one file per set in QUIZ_EXPORT_SETS, plus the list file ${QUIZ_EXPORT_LIST_FILENAME}.`
+    },
+    {
+      heading: 'Where the files go',
+      body: `Export writes them to ${exportFolderAbs} (not in git). Every .json file already in that folder is replaced. The result and file boxes shown after the export are exactly what was written.`
+    },
+    {
+      heading: 'Which database',
+      body: 'The files come from the database this server is running against, named in the result. Use localprod for the copy you publish.'
+    },
+    {
+      heading: 'Publish',
+      body: `Upload the files by hand to Cloudflare R2 at ${QUIZ_EXPORT_R2_URL}, replacing the old ones. Apps read them only from there. No commit or deploy is needed.`
+    }
+  ]
 
   //
   //  Derived display values
@@ -66,77 +105,64 @@ export default function QuizExport() {
   const removedFiles = exportResult?.removedFiles ?? []
   const showRemoved = removedFiles.length > 0
   const removedText = removedFiles.join(', ')
-  const exportFolder = QUIZ_EXPORT_FOLDER
-  const listFilename = QUIZ_EXPORT_LIST_FILENAME
-  const r2UrlText = QUIZ_EXPORT_R2_URL === '' ? '(R2 address not set yet)' : QUIZ_EXPORT_R2_URL
 
   return (
     <div className='space-y-4 text-sm'>
-      <div className='space-y-1 text-gray-600'>
-        <p>Builds the question-set files for the bridgequiz-native app — one per set, plus {listFilename}.</p>
-        <ol className='ml-5 list-decimal'>
-          <li>
-            Export writes them to the <span className='font-mono'>{exportFolder}</span> folder in
-            this project (not in git). Every .json file already in that folder is replaced.
-          </li>
-          <li>Check them there, or in the boxes shown below after the export.</li>
-          <li>
-            Publish by uploading them by hand to Cloudflare R2 at {r2UrlText}. Apps read them only
-            from there.
-          </li>
-        </ol>
+      <div className='flex items-center gap-2'>
+        <MyHelp items={helpItems} title='Quiz Export Help' label='Help' />
+        <MyButton onClick={handleExport} disabled={exporting}>
+          {buttonLabel}
+        </MyButton>
       </div>
 
-      <MyButton onClick={handleExport} disabled={exporting}>
-        {buttonLabel}
-      </MyButton>
-
       {showResultOk && (
-        <div className='space-y-2 text-green-700'>
-          <p>
-            Wrote {resultFolder} from database {resultDbName}
-          </p>
-          <table className='text-left'>
-            <thead>
-              <tr>
-                <th className='pr-4'>exp_title</th>
-                <th className='pr-4'>File</th>
-                <th className='pr-4 text-right'>Subjects</th>
-                <th className='pr-4 text-right'>References</th>
-                <th className='pr-4 text-right'>Questions</th>
-                <th className='pr-4 text-right'>Size</th>
-                <th>exp_exported_at</th>
-              </tr>
-            </thead>
-            <tbody>
-              {resultRows.map(row => (
-                <tr key={row.key}>
-                  <td className='pr-4'>{row.exp_title}</td>
-                  <td className='pr-4'>{row.exp_filename}</td>
-                  <td className='pr-4 text-right'>{row.subjectCount}</td>
-                  <td className='pr-4 text-right'>{row.referenceCount}</td>
-                  <td className='pr-4 text-right'>{row.questionCount}</td>
-                  <td className='pr-4 text-right'>{row.size}</td>
-                  <td>{row.exp_exported_at}</td>
+        <MyBox title='Export result' collapsible>
+          <div className='space-y-2 text-green-700'>
+            <p>Database: {resultDbName}</p>
+            <p>
+              Folder: <span className='font-mono select-text'>{resultFolder}</span>
+            </p>
+            <table className='text-left'>
+              <thead>
+                <tr>
+                  <th className='pr-4'>exp_title</th>
+                  <th className='pr-4'>File</th>
+                  <th className='pr-4 text-right'>Subjects</th>
+                  <th className='pr-4 text-right'>References</th>
+                  <th className='pr-4 text-right'>Questions</th>
+                  <th className='pr-4 text-right'>Size</th>
+                  <th>exp_exported_at</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {showRemoved && <p className='text-orange-600'>Removed old files: {removedText}</p>}
-        </div>
+              </thead>
+              <tbody>
+                {resultRows.map(row => (
+                  <tr key={row.key}>
+                    <td className='pr-4'>{row.exp_title}</td>
+                    <td className='pr-4'>{row.exp_filename}</td>
+                    <td className='pr-4 text-right'>{row.subjectCount}</td>
+                    <td className='pr-4 text-right'>{row.referenceCount}</td>
+                    <td className='pr-4 text-right'>{row.questionCount}</td>
+                    <td className='pr-4 text-right'>{row.size}</td>
+                    <td>{row.exp_exported_at}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {showRemoved && <p className='text-orange-600'>Removed old files: {removedText}</p>}
+          </div>
+        </MyBox>
       )}
       {showResultError && <p className='text-red-600'>{resultError}</p>}
 
       {resultFiles.map(file => (
-        <div key={file.key} className='space-y-1'>
-          <h3 className='font-bold'>{file.heading}</h3>
+        <MyBox key={file.key} title={file.heading} collapsible defaultOpen={false}>
           <MyTextarea
             readOnly
             value={file.json}
             overrideClass='h-96 w-full font-mono'
             aria-label={file.heading}
           />
-        </div>
+        </MyBox>
       ))}
     </div>
   )

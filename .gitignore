@@ -1,3 +1,6 @@
 # Project-specific ignores only — common patterns in ~/.gitignore_global
 .vscode/
 AGENTS.md
+# Export output (data — Quiz Export writes exported_data/quizsets, uploaded to Cloudflare R2
+# by hand — never committed)
+/exported_data/

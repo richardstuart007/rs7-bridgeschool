@@ -1,6 +1,6 @@
 {
   "name": "rs7-bridgeschool",
-  "version": "2.1.21",
+  "version": "2.1.22",
   "type": "module",
   "private": true,
   "main": "next.config.js",

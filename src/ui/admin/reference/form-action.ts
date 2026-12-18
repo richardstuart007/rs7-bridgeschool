@@ -13,6 +13,11 @@
 //    Returns:
 //      a StateSetup — { errors?, message, databaseUpdated } ; databaseUpdated is true only
 //      after a successful write
+//
+//  3) CHANGE HISTORY
+//    2026-12-19 — fetch_OwnerSubject called with (owner, subject, caller) — the caller was
+//                 passed first, so the subject was never found and every add/edit failed;
+//                 a missing subject now returns "Subject not found" instead of throwing
 //==============================================================================================
 
 import { z } from 'zod'
@@ -123,7 +128,14 @@ export async function Action(
     //
     //  Get the subject id
     //
-    const row = await fetch_OwnerSubject(functionName, rf_owner, rf_subject)
+    const row = await fetch_OwnerSubject(rf_owner, rf_subject, functionName)
+    if (!row) {
+      return {
+        errors: undefined,
+        message: `Subject not found: ${rf_owner}/${rf_subject}`,
+        databaseUpdated: false
+      }
+    }
     const { sb_sbid } = row
     const rf_sbid = sb_sbid
     //

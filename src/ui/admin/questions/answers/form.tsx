@@ -10,6 +10,10 @@
 //      record              — the question row being edited (null for add)
 //      onSuccess           — called after a successful update (used to close the popup)
 //      shouldCloseOnUpdate — defaults to true
+//
+//  3) CHANGE HISTORY
+//    2026-12-19 — heading shows the question text after the number ("ID: 1043 — <qq_detail>"),
+//                 full text wrapped with its line breaks kept
 //==============================================================================================
 
 import { useState, useActionState } from 'react'
@@ -45,6 +49,11 @@ export default function Form({ record, onSuccess, shouldCloseOnUpdate = true }: 
     onSuccess()
     return null
   }
+  //
+  //  Heading — question number plus the question text, when there is one
+  //
+  const qq_detail = record?.qq_detail ?? ''
+  const idHeading = qq_detail === '' ? `ID: ${qq_qqid}` : `ID: ${qq_qqid} — ${qq_detail}`
   //-------------------------------------------------------------------------
   return (
     <form action={formAction} className='space-y-3 '>
@@ -54,8 +63,11 @@ export default function Form({ record, onSuccess, shouldCloseOnUpdate = true }: 
         {/*  ...................................................................................*/}
         <div>
           {qq_qqid !== 0 && (
-            <label className='text-xs mb-1 mt-5 block   text-gray-900' htmlFor='qq_qqid'>
-              ID: {qq_qqid}
+            <label
+              className='text-xs mb-1 mt-5 block whitespace-pre-wrap text-gray-900'
+              htmlFor='qq_qqid'
+            >
+              {idHeading}
             </label>
           )}
           <MyInput id='qq_qqid' type='hidden' name='qq_qqid' value={qq_qqid} />

@@ -8,6 +8,10 @@
 //
 //    Parameters:
 //      initialRows / initialTotalPages — first page pre-fetched on the server (optional)
+//
+//  3) CHANGE HISTORY
+//    2026-12-19 — Delete now really runs table_check: a reference that still has questions
+//                 (tqq_questions.qq_rfid) is not deleted and the message is shown instead
 //==============================================================================================
 
 import { useState, useEffect } from 'react'
@@ -19,6 +23,7 @@ import { fetchTotalPages } from 'rs7-shared/fetchTotalPages'
 import type { Filter, JoinParams } from 'rs7-shared/structures'
 import MyPagination from 'rs7-shared/MyPagination'
 import { table_delete } from 'rs7-shared/table_delete'
+import { table_check } from 'rs7-shared/table_check'
 import { update_sb_cntreference } from '@/src/lib/tables/tableSpecific/update_sb_cntreference'
 import { MyButton } from 'rs7-shared/MyButton'
 import { MyInput } from 'rs7-shared/MyInput'
@@ -67,6 +72,7 @@ export default function Table({
   const [isModelOpenEdit, setIsModelOpenEdit] = useState(false)
   const [isModelOpenAdd, setIsModelOpenAdd] = useState(false)
   const [selectedRow, setSelectedRow] = useState<table_Reference | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogInt>({
     isOpen: false,
     title: '',
@@ -219,6 +225,27 @@ export default function Table({
   async function performDelete(tabledata: table_Reference) {
     try {
       //
+      //  Questions still linked to this reference — don't delete, show the message
+      //
+      const tableColumnValuePairs = [
+        {
+          table: 'tqq_questions',
+          whereColumnValuePairs: [{ column: 'qq_rfid', value: tabledata.rf_rfid }]
+        }
+      ]
+      const exists = await table_check(tableColumnValuePairs)
+      if (!exists.ok || exists.data.found) {
+        setMessage(exists.ok ? exists.data.message : (exists.error ?? 'Check failed'))
+        setConfirmDialog({ ...confirmDialog, isOpen: false })
+        //
+        //  Clear the message after some seconds
+        //
+        setTimeout(() => {
+          setMessage(null)
+        }, 5000)
+        return
+      }
+      //
       // Call the server function to delete
       //
       const Params = {
@@ -247,6 +274,7 @@ export default function Table({
   //----------------------------------------------------------------------------------------------
   // Data loaded
   //----------------------------------------------------------------------------------------------
+  const showMessage = message !== null
   return (
     <>
       {/** -------------------------------------------------------------------- */}
@@ -563,6 +591,9 @@ export default function Table({
 
       {/* Confirmation Dialog */}
       <MyConfirmDialog confirmDialog={confirmDialog} setConfirmDialog={setConfirmDialog} />
+
+      {/* Delete blocked message */}
+      <div className='mt-2'>{showMessage && <div className='text-red-600 mb-4'>{message}</div>}</div>
 
       {/* ---------------------------------------------------------------------------------- */}
     </>

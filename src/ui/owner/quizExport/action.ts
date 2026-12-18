@@ -9,6 +9,7 @@
 //    deploy is involved, and this site never serves the files.
 //
 //    Exports:
+//      fetch_QuizExportFolder — the absolute path of QUIZ_EXPORT_FOLDER (no disk access)
 //      build_QuizExport — writes every set file and the list file; returns DB name,
 //                         exp_exported_at, per-set counts/size, each file's exact JSON text,
 //                         removed files, or an error
@@ -43,6 +44,8 @@
 //                 (not orphans); a subject mixing linked and unlinked questions fails
 //    2026-12-18 — QUIZ_EXPORT_FOLDER moved from public/quizsets to exported_data/quizsets
 //                 (git-ignored); files are published by uploading them to Cloudflare R2 by hand
+//    2026-12-18 — fetch_QuizExportFolder added; build_QuizExport's folder is now the absolute
+//                 path, not QUIZ_EXPORT_FOLDER as written
 //==============================================================================================
 
 import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
@@ -156,16 +159,32 @@ const QUESTION_COLUMNS = [
 ]
 
 //----------------------------------------------------------------------------------
+//  fetch_QuizExportFolder — the absolute path export writes to: the server's project folder
+//  joined with QUIZ_EXPORT_FOLDER; reads the path only, never touches the disk
+//  Params:  caller — logging caller identity (kept for the standard server-action signature)
+//  Returns: e.g. C:\claude\rs7\rs7-bridgeschool\exported_data\quizsets
+//----------------------------------------------------------------------------------
+export async function fetch_QuizExportFolder(caller: string = ''): Promise<string> {
+  //
+  //  Nothing is logged here, so caller is unused (noUnusedParameters is on)
+  //
+  void caller
+  const folderAbs = path.join(process.cwd(), QUIZ_EXPORT_FOLDER)
+  return folderAbs
+}
+
+//----------------------------------------------------------------------------------
 //  build_QuizExport — builds every QUIZ_EXPORT_SETS file (version 3) and the list file, then
 //  writes them to QUIZ_EXPORT_FOLDER and removes any other .json there; all or nothing
 //  Params:  caller — logging caller identity
-//  Returns: { ok, folder, db_name, exp_exported_at, sets (per-set counts/size),
-//             files (each file's exact JSON text, the list file first), removedFiles, error? }
+//  Returns: { ok, folder (absolute path of QUIZ_EXPORT_FOLDER), db_name, exp_exported_at,
+//             sets (per-set counts/size), files (each file's exact JSON text, the list file
+//             first), removedFiles, error? }
 //----------------------------------------------------------------------------------
 export async function build_QuizExport(caller: string = ''): Promise<QuizExport_Result> {
   const functionName = 'build_QuizExport'
   const exp_exported_at = new Date().toISOString()
-  const folder = QUIZ_EXPORT_FOLDER
+  const folder = await fetch_QuizExportFolder(functionName)
   try {
     //
     //  Database name (same read as nav-side.tsx) — shows which DB the files came from
@@ -206,7 +225,7 @@ export async function build_QuizExport(caller: string = ''): Promise<QuizExport_
     //
     //  Write (overwrite) every set file and the list file, then remove any other .json file
     //
-    const folderAbs = path.join(process.cwd(), QUIZ_EXPORT_FOLDER)
+    const folderAbs = folder
     await mkdir(folderAbs, { recursive: true })
     for (const builtSet of builtSets) {
       await writeFile(path.join(folderAbs, builtSet.set.exp_filename), builtSet.json, 'utf8')

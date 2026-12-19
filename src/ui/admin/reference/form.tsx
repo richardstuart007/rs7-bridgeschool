@@ -10,6 +10,10 @@
 //      record   — the row being edited (null for add)
 //      onSuccess           — called after a successful update (used to close the popup)
 //      shouldCloseOnUpdate — defaults to true
+//
+//  3) CHANGE HISTORY
+//    2026-12-19 — Who starts blank for a new reference, so the author must be chosen; its
+//                 error is shown under the dropdown
 //==============================================================================================
 
 import { useState, useActionState } from 'react'
@@ -249,8 +253,16 @@ export default function Form({
             optionLabel='wh_title'
             optionValue='wh_who'
             overrideClass_Dropdown='w-72'
-            includeBlank={false}
+            includeBlank={true}
           />
+        </div>
+        <div id='who-error' aria-live='polite' aria-atomic='true'>
+          {formState.errors?.rf_who &&
+            formState.errors.rf_who.map((error: string) => (
+              <p className='mt-2 text-xs  text-red-500' key={error}>
+                {error}
+              </p>
+            ))}
         </div>
         {/*  ...................................................................................*/}
         {/*  Type  */}

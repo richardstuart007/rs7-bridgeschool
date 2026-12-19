@@ -183,8 +183,8 @@ export default function Form({ record, onSuccess, shouldCloseOnUpdate = true }: 
           {/* Row Label */}
           {/*  ...................................................................................*/}
           {['1', '2', '3', '4', '5', '6', '7'].map((label, rowIndex) => (
-            <>
-              <div className='flex items-center justify-center font-bold' key={`row-${rowIndex}`}>
+            <div key={label} className='contents'>
+              <div className='flex items-center justify-center font-bold'>
                 {label}
               </div>
               {Array.from({ length: 4 }).map((_, colIndex) => {
@@ -209,7 +209,7 @@ export default function Form({ record, onSuccess, shouldCloseOnUpdate = true }: 
                   </div>
                 )
               })}
-            </>
+            </div>
           ))}
         </div>
         {/*  ...................................................................................*/}

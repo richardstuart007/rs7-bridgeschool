@@ -4,8 +4,8 @@
 //  1) DESCRIPTION
 //    QuizExport — /owner "Quiz Export" tab: a Help popover and an Export button that writes
 //    every QUIZ_EXPORT_SETS set file plus the list file to QUIZ_EXPORT_FOLDER, then shows the
-//    result (database, absolute folder, per-set table) and the exact JSON text written to each
-//    file (read-only, for copying), or the error.
+//    result (database, absolute folder, per-set table), any bad data found, and the exact JSON
+//    text written to each file (read-only, for copying), or the error.
 //
 //  2) NOTES
 //    No upload — the owner uploads the folder's files to Cloudflare R2 by hand; apps read them
@@ -23,6 +23,7 @@
 //                 folder
 //    2026-12-18 — help moved to MyHelp items showing the absolute folder; output in
 //                 collapsible MyBox sections; absolute folder path shown
+//    2026-12-19 — "Bad data" box lists the export's warnings; help item added for it
 //==============================================================================================
 
 import { useEffect, useState } from 'react'
@@ -72,6 +73,10 @@ export default function QuizExport() {
       body: 'The files come from the database this server is running against, named in the result. Use localprod for the copy you publish.'
     },
     {
+      heading: 'Bad data',
+      body: 'Bad data does not stop the export. It is exported as it is, and listed in the Bad data box after the export so you can fix it and export again.'
+    },
+    {
       heading: 'Publish',
       body: `Upload the files by hand to Cloudflare R2 at ${QUIZ_EXPORT_R2_URL}, replacing the old ones. Apps read them only from there. No commit or deploy is needed.`
     }
@@ -105,6 +110,10 @@ export default function QuizExport() {
   const removedFiles = exportResult?.removedFiles ?? []
   const showRemoved = removedFiles.length > 0
   const removedText = removedFiles.join(', ')
+  const warnings = exportResult?.warnings ?? []
+  const showWarnings = showResultOk && warnings.length > 0
+  const showNoWarnings = showResultOk && warnings.length === 0
+  const warningsTitle = `Bad data (${warnings.length})`
 
   return (
     <div className='space-y-4 text-sm'>
@@ -152,6 +161,16 @@ export default function QuizExport() {
           </div>
         </MyBox>
       )}
+      {showWarnings && (
+        <MyBox title={warningsTitle} collapsible>
+          <ul className='list-disc pl-5 space-y-1 text-orange-600'>
+            {warnings.map(warning => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </MyBox>
+      )}
+      {showNoWarnings && <p className='text-green-700'>No bad data found</p>}
       {showResultError && <p className='text-red-600'>{resultError}</p>}
 
       {resultFiles.map(file => (

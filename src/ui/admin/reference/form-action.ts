@@ -18,6 +18,7 @@
 //    2026-12-19 — fetch_OwnerSubject called with (owner, subject, caller) — the caller was
 //                 passed first, so the subject was never found and every add/edit failed;
 //                 a missing subject now returns "Subject not found" instead of throwing
+//    2026-12-19 — an author is required: rf_who must be given and exist in twh_who
 //==============================================================================================
 
 import { z } from 'zod'
@@ -203,7 +204,7 @@ export async function Action(
 //  Validation Function (not exported)
 //-------------------------------------------------------------------------
 async function validateReference(record: table_Reference): Promise<StateSetup> {
-  const { rf_rfid, rf_ref, rf_owner, rf_subject } = record
+  const { rf_rfid, rf_ref, rf_owner, rf_subject, rf_who } = record
   let errors: StateSetup['errors'] = {}
 
   //
@@ -223,6 +224,18 @@ async function validateReference(record: table_Reference): Promise<StateSetup> {
     const exists = await table_check(tableColumnValuePairs)
     if (!exists.ok) errors.rf_ref = [exists.error ?? 'Validation check failed']
     else if (exists.data.found) errors.rf_ref = ['Owner/Subject/Ref must be unique']
+  }
+  //
+  //  Every reference needs an author
+  //
+  if (!rf_who) {
+    errors.rf_who = ['Choose an author']
+  } else {
+    const whoExists = await table_check([
+      { table: 'twh_who', whereColumnValuePairs: [{ column: 'wh_who', value: rf_who }] }
+    ])
+    if (!whoExists.ok) errors.rf_who = [whoExists.error ?? 'Validation check failed']
+    else if (!whoExists.data.found) errors.rf_who = ['Author not found']
   }
   //
   // Return error messages

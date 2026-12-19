@@ -8,6 +8,9 @@
 //
 //    Parameters:
 //      initialRows / initialTotalPages — first page pre-fetched on the server (optional)
+//
+//  3) CHANGE HISTORY
+//    2026-12-19 — exact-match filters added above Seq (qq_seq) and ID (qq_qqid)
 //==============================================================================================
 
 import { useState, useEffect } from 'react'
@@ -15,6 +18,7 @@ import FormPopup_detail from '@/src/ui/admin/questions/detail/formPopup'
 import FormPopup_answers from '@/src/ui/admin/questions/answers/formPopup'
 import FormPopup_hands from '@/src/ui/admin/questions/hands/formPopup'
 import FormPopup_bidding from '@/src/ui/admin/questions/bidding/formPopup'
+import NumberFilter from '@/src/ui/admin/questions/NumberFilter'
 import { MyConfirmDialog, ConfirmDialogInt } from 'rs7-shared/MyConfirmDialog'
 import { table_Questions } from '@/src/lib/tables/definitions'
 import { fetchFiltered } from 'rs7-shared/fetchFiltered'
@@ -51,6 +55,8 @@ export default function Table({
   //
   const [owner, setowner] = useState<string | number>(selected_owner ?? '')
   const [subject, setsubject] = useState<string | number>(selected_subject ?? '')
+  const [filter_seq, setFilter_seq] = useState<number | string>('')
+  const [filter_qqid, setFilter_qqid] = useState<number | string>('')
   const [detail, setdetail] = useState('')
   const [rfid, setrfid] = useState<number | string>('')
 
@@ -94,7 +100,7 @@ export default function Table({
   useEffect(() => {
     fetchdata()
     setShouldFetchData(false)
-  }, [currentPage, shouldFetchData, selected_sbid, owner, subject, detail, rfid, rfid_cmp])
+  }, [currentPage, shouldFetchData, selected_sbid, owner, subject, filter_seq, filter_qqid, detail, rfid, rfid_cmp])
   //----------------------------------------------------------------------------------------------
   // fetchdata
   //----------------------------------------------------------------------------------------------
@@ -105,6 +111,8 @@ export default function Table({
     const filtersToUpdate: Filter[] = [
       { column: 'qq_owner', value: owner, operator: '=' },
       { column: 'qq_subject', value: subject, operator: '=' },
+      { column: 'qq_seq', value: filter_seq, operator: '=' },
+      { column: 'qq_qqid', value: filter_qqid, operator: '=' },
       { column: 'qq_detail', value: detail, operator: 'LIKE' },
       { column: 'qq_rfid', value: rfid, operator: rfid_cmp }
     ]
@@ -389,8 +397,18 @@ export default function Table({
               <th scope='col' className='text-xs  px-2 text-center'>
                 {selected_sbid ? <h1>{selected_sbid}</h1> : null}
               </th>
-              <th scope='col' className='text-xs  px-2'></th>
-              <th scope='col' className='text-xs  px-2'></th>
+              {/* ................................................... */}
+              {/* seq                                                 */}
+              {/* ................................................... */}
+              <th scope='col' className='text-xs  px-2 text-center'>
+                <NumberFilter name='filter_seq' value={filter_seq} setValue={setFilter_seq} />
+              </th>
+              {/* ................................................... */}
+              {/* qqid                                                 */}
+              {/* ................................................... */}
+              <th scope='col' className='text-xs  px-2 text-center'>
+                <NumberFilter name='filter_qqid' value={filter_qqid} setValue={setFilter_qqid} />
+              </th>
               {/* ................................................... */}
               {/* detail                                                 */}
               {/* ................................................... */}
@@ -426,18 +444,7 @@ export default function Table({
                     overrideClass='w-12 text-xxs md:h-6'
                     includeBlank={true}
                   />
-                  <MyInput
-                    id='rfid'
-                    name='rfid'
-                    overrideClass={`w-16 text-xxs md:h-6 text-center`}
-                    type='text'
-                    value={rfid}
-                    onChange={e => {
-                      const value = e.target.value
-                      const numberValue = value === '' ? '' : Number(value)
-                      setrfid(numberValue === '' || isNaN(numberValue) ? '' : numberValue)
-                    }}
-                  />
+                  <NumberFilter name='rfid' value={rfid} setValue={setrfid} />
                 </div>
               </th>
             </tr>

@@ -13,6 +13,10 @@
 //    Returns:
 //      a StateSetup — { errors?, message, databaseUpdated } ; databaseUpdated is true only
 //      after a successful write
+//
+//  3) CHANGE HISTORY
+//    2026-12-19 — qq_ans passed to table_update as an array; as '{a,b}' text, an answer
+//                 containing a comma was split into two answers
 //==============================================================================================
 
 import { z } from 'zod'
@@ -117,9 +121,9 @@ export async function Action(_prevState: StateSetup, formData: FormData): Promis
       return strippedValue === '' ? '0' : strippedValue
     })
     //
-    // Create the value pairs
+    // Points as array text (digits only). Answers are passed as the array itself, so the
+    // database driver quotes commas, quotes and braces inside an answer
     //
-    const qq_ansValue = `{${validqq_ans.join(',')}}`
     const qq_pointsValue = `{${validqq_points.join(',')}}`
     //
     //  Update database
@@ -128,7 +132,7 @@ export async function Action(_prevState: StateSetup, formData: FormData): Promis
       caller: functionName,
       table: 'tqq_questions',
       columnValuePairs: [
-        { column: 'qq_ans', value: qq_ansValue },
+        { column: 'qq_ans', value: validqq_ans },
         { column: 'qq_points', value: qq_pointsValue }
       ],
       whereColumnValuePairs: [{ column: 'qq_qqid', value: qq_qqid }]

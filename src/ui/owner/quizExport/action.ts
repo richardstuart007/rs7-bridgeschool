@@ -12,19 +12,25 @@
 //      fetch_QuizExportFolder — the absolute path of QUIZ_EXPORT_FOLDER (no disk access)
 //      build_QuizExport — writes every set file and the list file; returns DB name,
 //                         exp_exported_at, per-set counts/size, each file's exact JSON text,
-//                         removed files, or an error
+//                         removed files, warnings (bad data), or an error
 //
 //  2) NOTES
 //    Set file: { texp_set: { exp_version, exp_title, sb_level, exp_exported_at },
-//    tsb_subject, trf_reference, tqq_questions }. texp_set is a one-row "table" in JSON form
-//    only — not a database table. Columns are exactly as stored, no aliases (null stays null,
-//    qq_ans never reordered — qq_ans[0] is the correct answer). Quizzes: tsb_subject is in
-//    quiz order (LEVELS order, then sb_subject). A subject whose questions are linked to
-//    references (qq_rfid not QQ_RFID_NONE) gives one quiz per reference, in trf_reference order
-//    (rf_ref within the subject); a subject whose questions are not linked (qq_rfid =
-//    QQ_RFID_NONE) is one subject-level quiz. A subject mixing the two fails the export.
-//    trf_reference holds only references with exported questions. Every set is built and
-//    checked in memory first; if any set fails, no file is written or removed. On success every
+//    tsb_subject, trf_reference, tqq_questions }. The file structure is documented for app
+//    developers in docs/CONSUMABLES.md — update it whenever the structure changes. texp_set is
+//    a one-row "table" in JSON form only — not a database table. Columns are exactly as stored,
+//    no aliases (null stays null, qq_ans never reordered — qq_ans[0] is the correct answer).
+//    The one joined column is trf_reference's wh_title, the author's name from twh_who.
+//    Quizzes: tsb_subject is in quiz order (LEVELS order, then sb_subject). A subject whose
+//    questions are linked to references (qq_rfid not QQ_RFID_NONE) gives one quiz per reference
+//    that has questions, in trf_reference order (rf_ref within the subject); a subject whose
+//    questions are not linked (qq_rfid = QQ_RFID_NONE) is one subject-level quiz.
+//    trf_reference holds every reference of the exported subjects — one with no questions is
+//    study material (e.g. NZB Notes), which is deliberate and not bad data.
+//    Bad data never stops the export and is never dropped from it: it is exported as stored and
+//    listed in warnings, so it is seen and can be fixed. Only a database read error, a bad
+//    QUIZ_EXPORT_SETS definition or a file over QUIZ_EXPORT_MAX_BYTES fails the export; every
+//    set is built in memory first, so then no file is written or removed. On success every
 //    set file and the list file are overwritten and any other .json in the folder is removed.
 //    One exp_exported_at per run, so the list file always matches the set files. All reads
 //    pass skipCache. Writing to disk only works where the server has a writable project
@@ -46,6 +52,10 @@
 //                 (git-ignored); files are published by uploading them to Cloudflare R2 by hand
 //    2026-12-18 — fetch_QuizExportFolder added; build_QuizExport's folder is now the absolute
 //                 path, not QUIZ_EXPORT_FOLDER as written
+//    2026-12-19 — trf_reference rows gain rf_type, rf_pubtype, rf_link and wh_title (author),
+//                 and include references with no questions (Notes)
+//    2026-12-19 — data checks no longer fail the export or drop questions; bad data is
+//                 exported as stored and returned in warnings
 //==============================================================================================
 
 import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
@@ -53,6 +63,7 @@ import path from 'node:path'
 import { ColumnValuePair } from 'rs7-shared/structures'
 import { table_fetch } from 'rs7-shared/table_fetch'
 import { write_logging } from 'rs7-shared/write_logging'
+import { table_Who } from '@/src/lib/tables/definitions'
 import { LEVELS } from '@/src/root/constants/colours'
 import {
   QUIZ_EXPORT_EXCLUDED_LEVELS,
@@ -97,6 +108,7 @@ export type QuizExport_Result = {
   sets: QuizExport_SetResult[]
   files: QuizExport_File[]
   removedFiles: string[]
+  warnings: string[]
   error?: string
 }
 
@@ -104,7 +116,13 @@ type QuizExport_Reference = {
   rf_rfid: number
   rf_sbid: number
   rf_desc: string
+  rf_type: string
+  rf_pubtype: string
+  rf_link: string
+  wh_title: string | null
 }
+
+type QuizExport_ReferenceRow = Omit<QuizExport_Reference, 'wh_title'> & { rf_who: string }
 
 type QuizExport_Question = {
   qq_qqid: number
@@ -112,7 +130,7 @@ type QuizExport_Question = {
   qq_rfid: number
   qq_seq: number
   qq_detail: string
-  qq_ans: string[]
+  qq_ans: string[] | null
   qq_rounds: string[][] | null
   qq_north: string[] | null
   qq_east: string[] | null
@@ -120,6 +138,8 @@ type QuizExport_Question = {
   qq_west: string[] | null
   qq_help: string | null
 }
+
+type QuizExport_QuestionRow = QuizExport_Question & { qq_points: number[] | null }
 
 type texp_set = {
   exp_version: number
@@ -139,10 +159,11 @@ type QuizExport_BuiltSet = {
   set: QuizExport_Set
   json: string
   result: QuizExport_SetResult
+  warnings: string[]
 }
 
 const SUBJECT_COLUMNS = ['sb_sbid', 'sb_owner', 'sb_subject', 'sb_title', 'sb_level', 'sb_cntquestions']
-const REFERENCE_COLUMNS = ['rf_rfid', 'rf_sbid', 'rf_desc']
+const REFERENCE_COLUMNS = ['rf_rfid', 'rf_sbid', 'rf_desc', 'rf_who', 'rf_type', 'rf_pubtype', 'rf_link']
 const QUESTION_COLUMNS = [
   'qq_qqid',
   'qq_sbid',
@@ -155,7 +176,8 @@ const QUESTION_COLUMNS = [
   'qq_east',
   'qq_south',
   'qq_west',
-  'qq_help'
+  'qq_help',
+  'qq_points'
 ]
 
 //----------------------------------------------------------------------------------
@@ -179,7 +201,7 @@ export async function fetch_QuizExportFolder(caller: string = ''): Promise<strin
 //  Params:  caller — logging caller identity
 //  Returns: { ok, folder (absolute path of QUIZ_EXPORT_FOLDER), db_name, exp_exported_at,
 //             sets (per-set counts/size), files (each file's exact JSON text, the list file
-//             first), removedFiles, error? }
+//             first), removedFiles, warnings (bad data found, exported as stored), error? }
 //----------------------------------------------------------------------------------
 export async function build_QuizExport(caller: string = ''): Promise<QuizExport_Result> {
   const functionName = 'build_QuizExport'
@@ -202,11 +224,12 @@ export async function build_QuizExport(caller: string = ''): Promise<QuizExport_
     //
     checkSetDefinitions()
     //
-    //  Build and check every set in memory — any failure throws before anything is written
+    //  Build every set in memory — any failure throws before anything is written
     //
+    const whos = await fetchWhos(functionName)
     const builtSets: QuizExport_BuiltSet[] = []
     for (const set of QUIZ_EXPORT_SETS) {
-      const builtSet = await buildSetFile(set, exp_exported_at, functionName)
+      const builtSet = await buildSetFile(set, whos, exp_exported_at, functionName)
       builtSets.push(builtSet)
     }
     //
@@ -256,6 +279,18 @@ export async function build_QuizExport(caller: string = ''): Promise<QuizExport_
       lg_msg: msg,
       lg_severity: 'I'
     })
+    //
+    //  Bad data — exported as stored, reported here and on the tab
+    //
+    const warnings = builtSets.flatMap(b => b.warnings)
+    if (warnings.length > 0) {
+      write_logging({
+        lg_caller: caller,
+        lg_functionname: functionName,
+        lg_msg: `Quiz export contains bad data (${warnings.length}): ${warnings.join(' | ')}`,
+        lg_severity: 'W'
+      })
+    }
 
     const result: QuizExport_Result = {
       ok: true,
@@ -264,7 +299,8 @@ export async function build_QuizExport(caller: string = ''): Promise<QuizExport_
       exp_exported_at,
       sets,
       files,
-      removedFiles
+      removedFiles,
+      warnings
     }
     return result
   } catch (error) {
@@ -283,6 +319,7 @@ export async function build_QuizExport(caller: string = ''): Promise<QuizExport_
       sets: [],
       files: [],
       removedFiles: [],
+      warnings: [],
       error: msg
     }
     return result
@@ -307,17 +344,32 @@ function checkSetDefinitions(): void {
 }
 
 //----------------------------------------------------------------------------------
-//  buildSetFile — builds and checks one set file in memory (nothing written)
+//  fetchWhos — reads every author, for the references' wh_title
+//  Params:  caller — logging caller identity
+//  Returns: the twh_who rows
+//  Throws:  if the read fails
+//----------------------------------------------------------------------------------
+async function fetchWhos(caller: string): Promise<table_Who[]> {
+  const whosResult = await table_fetch({ caller, table: 'twh_who', skipCache: true })
+  if (!whosResult.ok) throw new Error(whosResult.error ?? 'table_fetch failed')
+  const whos = (whosResult.data as table_Who[]) ?? []
+  return whos
+}
+
+//----------------------------------------------------------------------------------
+//  buildSetFile — builds one set file in memory (nothing written). The data is exported as
+//  stored, never checked or dropped; bad data is described in warnings
 //  Params:  set             — the QUIZ_EXPORT_SETS entry
+//           whos            — every twh_who row (author names)
 //           exp_exported_at — the run's timestamp
 //           caller          — logging caller identity
-//  Returns: { set, json (the file text), result (title, filename, sb_level, counts, bytes) }
-//  Throws:  if the set has no questions, a linked qq_rfid is not in trf_reference, a subject
-//           mixes linked and unlinked questions, or the file is not under
-//           QUIZ_EXPORT_MAX_BYTES
+//  Returns: { set, json (the file text), result (title, filename, sb_level, counts, bytes),
+//             warnings }
+//  Throws:  if a database read fails or the file is not under QUIZ_EXPORT_MAX_BYTES
 //----------------------------------------------------------------------------------
 async function buildSetFile(
   set: QuizExport_Set,
+  whos: table_Who[],
   exp_exported_at: string,
   caller: string
 ): Promise<QuizExport_BuiltSet> {
@@ -326,7 +378,7 @@ async function buildSetFile(
   //
   //  Questions for the set's subjects, sorted qq_sbid then qq_seq
   //
-  let questions: QuizExport_Question[] = []
+  let questions: QuizExport_QuestionRow[] = []
   if (sbids.length > 0) {
     const questionsResult = await table_fetch({
       caller,
@@ -337,31 +389,29 @@ async function buildSetFile(
       skipCache: true
     })
     if (!questionsResult.ok) throw new Error(questionsResult.error ?? 'table_fetch failed')
-    questions = (questionsResult.data as QuizExport_Question[]) ?? []
+    questions = (questionsResult.data as QuizExport_QuestionRow[]) ?? []
   }
   //
-  //  Drop questions with no answers (same filter as QuizServer), then exactly the 12 question
-  //  columns, values as stored
+  //  Every question, exactly the 12 question columns, values as stored (qq_points is read for
+  //  the warnings only)
   //
-  const tqq_questions: QuizExport_Question[] = questions
-    .filter(q => Array.isArray(q.qq_ans) && q.qq_ans.length > 0)
-    .map(q => ({
-      qq_qqid: q.qq_qqid,
-      qq_sbid: q.qq_sbid,
-      qq_rfid: q.qq_rfid,
-      qq_seq: q.qq_seq,
-      qq_detail: q.qq_detail,
-      qq_ans: q.qq_ans,
-      qq_rounds: q.qq_rounds,
-      qq_north: q.qq_north,
-      qq_east: q.qq_east,
-      qq_south: q.qq_south,
-      qq_west: q.qq_west,
-      qq_help: q.qq_help
-    }))
-  if (tqq_questions.length === 0) throw new Error(`set ${set.exp_title} has no questions`)
+  const tqq_questions: QuizExport_Question[] = questions.map(q => ({
+    qq_qqid: q.qq_qqid,
+    qq_sbid: q.qq_sbid,
+    qq_rfid: q.qq_rfid,
+    qq_seq: q.qq_seq,
+    qq_detail: q.qq_detail,
+    qq_ans: q.qq_ans,
+    qq_rounds: q.qq_rounds,
+    qq_north: q.qq_north,
+    qq_east: q.qq_east,
+    qq_south: q.qq_south,
+    qq_west: q.qq_west,
+    qq_help: q.qq_help
+  }))
   //
-  //  Only subjects with at least 1 question (quiz order kept) — exactly the 5 subject columns
+  //  Only subjects with at least 1 question (quiz order kept) — exactly the 5 subject columns.
+  //  A subject left out here is listed in warnings
   //
   const exportSubjects = subjects.filter(s => tqq_questions.some(q => q.qq_sbid === s.sb_sbid))
   const tsb_subject = exportSubjects.map(s => ({
@@ -372,10 +422,10 @@ async function buildSetFile(
     sb_level: s.sb_level
   }))
   //
-  //  References (videos) of the set's subjects, read in rf_ref order, then stable-sorted into
+  //  References (videos, documents) of the set's subjects, read in rf_ref order, then stable-sorted into
   //  the subjects' quiz order — this order is the app's quiz order
   //
-  let references: QuizExport_Reference[] = []
+  let references: QuizExport_ReferenceRow[] = []
   if (sbids.length > 0) {
     const referencesResult = await table_fetch({
       caller,
@@ -386,52 +436,26 @@ async function buildSetFile(
       skipCache: true
     })
     if (!referencesResult.ok) throw new Error(referencesResult.error ?? 'table_fetch failed')
-    references = (referencesResult.data as QuizExport_Reference[]) ?? []
+    references = (referencesResult.data as QuizExport_ReferenceRow[]) ?? []
   }
   const sortedReferences = [...references].sort(
     (a, b) => sbids.indexOf(a.rf_sbid) - sbids.indexOf(b.rf_sbid)
   )
   //
-  //  Only references used by at least 1 exported question — exactly the 3 reference columns
+  //  Every reference of the exported subjects, with or without questions — columns as stored,
+  //  plus wh_title (null when rf_who is not in twh_who)
   //
   const trf_reference: QuizExport_Reference[] = sortedReferences
-    .filter(r => tqq_questions.some(q => q.qq_rfid === r.rf_rfid))
+    .filter(r => tsb_subject.some(s => s.sb_sbid === r.rf_sbid))
     .map(r => ({
       rf_rfid: r.rf_rfid,
       rf_sbid: r.rf_sbid,
-      rf_desc: r.rf_desc
+      rf_desc: r.rf_desc,
+      rf_type: r.rf_type,
+      rf_pubtype: r.rf_pubtype,
+      rf_link: r.rf_link,
+      wh_title: whos.find(w => w.wh_who === r.rf_who)?.wh_title ?? null
     }))
-  //
-  //  Integrity guard — a question linked to a reference (qq_rfid not QQ_RFID_NONE) must sit
-  //  under an exported reference, else no files. Unlinked questions belong to their subject's
-  //  subject-level quiz.
-  //
-  const orphanQqids = tqq_questions
-    .filter(q => q.qq_rfid !== QQ_RFID_NONE && !trf_reference.some(r => r.rf_rfid === q.qq_rfid))
-    .map(q => q.qq_qqid)
-  if (orphanQqids.length > 0) {
-    throw new Error(
-      `set ${set.exp_title}: ${orphanQqids.length} questions have a qq_rfid not in trf_reference (qq_qqid ${orphanQqids.join(', ')})`
-    )
-  }
-  //
-  //  Mixed-subject guard — a subject's quiz is either split by reference (every question
-  //  linked) or subject-level (none linked); a mix fails the export, naming the subjects
-  //
-  const mixedSubjects = tsb_subject
-    .filter(s => {
-      const subjectQuestions = tqq_questions.filter(q => q.qq_sbid === s.sb_sbid)
-      const hasLinked = subjectQuestions.some(q => q.qq_rfid !== QQ_RFID_NONE)
-      const hasUnlinked = subjectQuestions.some(q => q.qq_rfid === QQ_RFID_NONE)
-      const isMixed = hasLinked && hasUnlinked
-      return isMixed
-    })
-    .map(s => s.sb_subject)
-  if (mixedSubjects.length > 0) {
-    throw new Error(
-      `set ${set.exp_title}: subjects with both reference-linked and unlinked questions (${mixedSubjects.join(', ')})`
-    )
-  }
   const sb_level = buildSbLevel(exportSubjects)
   const setFile: QuizExport_SetFile = {
     texp_set: {
@@ -463,7 +487,8 @@ async function buildSetFile(
       referenceCount: trf_reference.length,
       questionCount: tqq_questions.length,
       bytes
-    }
+    },
+    warnings: buildWarnings(set, subjects, questions, trf_reference)
   }
   return builtSet
 }
@@ -528,4 +553,66 @@ function buildSbLevel(subjects: QuizExport_Subject[]): string[] {
   const unknownLevels = subjectLevels.filter(sb_level => !LEVELS.some(l => l.key === sb_level))
   const sb_level = [...knownLevels, ...unknownLevels]
   return sb_level
+}
+
+//----------------------------------------------------------------------------------
+//  buildWarnings — describes the bad data in one set, for the tab and the log. Never changes
+//  what is exported. A reference with no questions is deliberate (Notes), so it is not listed
+//  Params:  set           — the QUIZ_EXPORT_SETS entry
+//           subjects      — the set's subjects, including those with no questions
+//           questions     — the set's questions, with qq_points
+//           trf_reference — the exported references
+//  Returns: one message per problem, each starting with the set's exp_title
+//----------------------------------------------------------------------------------
+function buildWarnings(
+  set: QuizExport_Set,
+  subjects: QuizExport_Subject[],
+  questions: QuizExport_QuestionRow[],
+  trf_reference: QuizExport_Reference[]
+): string[] {
+  const problems: string[] = []
+  if (questions.length === 0) problems.push('the set has no questions')
+  //
+  //  Subjects
+  //
+  for (const { sb_sbid, sb_subject } of subjects) {
+    const subjectQuestions = questions.filter(q => q.qq_sbid === sb_sbid)
+    const subjectName = `subject ${sb_subject} (sb_sbid ${sb_sbid})`
+    if (subjectQuestions.length === 0) problems.push(`${subjectName} has no questions, so it is not exported`)
+    const hasLinked = subjectQuestions.some(q => q.qq_rfid !== QQ_RFID_NONE)
+    const hasUnlinked = subjectQuestions.some(q => q.qq_rfid === QQ_RFID_NONE)
+    if (hasLinked && hasUnlinked) {
+      problems.push(`${subjectName} has both questions linked to a reference and unlinked questions`)
+    }
+  }
+  //
+  //  References
+  //
+  for (const { rf_rfid, rf_desc, wh_title } of trf_reference) {
+    if (!wh_title) problems.push(`reference ${rf_rfid} (${rf_desc}) has no author`)
+  }
+  //
+  //  Questions
+  //
+  for (const { qq_qqid, qq_sbid, qq_rfid, qq_ans, qq_points } of questions) {
+    const answers = qq_ans ?? []
+    const pointsCount = qq_points?.length ?? 0
+    const duplicates = [...new Set(answers.filter((a, index) => answers.indexOf(a) !== index))]
+    const hasOwnReference = trf_reference.some(r => r.rf_rfid === qq_rfid && r.rf_sbid === qq_sbid)
+    if (answers.length === 0) {
+      problems.push(`question ${qq_qqid} has no answers`)
+    } else if (answers.length !== pointsCount) {
+      problems.push(`question ${qq_qqid} has ${answers.length} answers but ${pointsCount} points`)
+    }
+    if (duplicates.length > 0) {
+      problems.push(`question ${qq_qqid} has a duplicate answer (${duplicates.join(', ')})`)
+    }
+    if (qq_rfid !== QQ_RFID_NONE && !hasOwnReference) {
+      problems.push(
+        `question ${qq_qqid} is linked to reference ${qq_rfid}, which does not exist or belongs to another subject`
+      )
+    }
+  }
+  const warnings = problems.map(problem => `${set.exp_title}: ${problem}`)
+  return warnings
 }

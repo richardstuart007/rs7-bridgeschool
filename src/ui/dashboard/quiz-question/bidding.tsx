@@ -5,6 +5,9 @@
 //
 //    Parameters:
 //      question — the table_Questions row
+//
+//  3) CHANGE HISTORY
+//    2026-12-20 — a redouble shows as XX (it was cut to X)
 //==============================================================================================
 
 import { useEffect, useState, type JSX } from 'react'
@@ -54,6 +57,10 @@ export default function QuizBidding({ question }: QuizBiddingProps): JSX.Element
               break
             case '?':
             case 'X':
+              //
+              //  Whole value, so a redouble shows as XX
+              //
+              bid = bidsuit
               suit = null
               break
             case ' ':

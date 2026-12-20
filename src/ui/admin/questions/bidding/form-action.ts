@@ -13,10 +13,16 @@
 //    Returns:
 //      a StateSetup — { errors?, message, databaseUpdated } ; databaseUpdated is true only
 //      after a successful write
+//
+//  3) CHANGE HISTORY
+//    2026-12-20 — auction rules corrected: three passes end it only after a bid (four with no
+//                 bid), up to three blanks at the start (dealer not North), X and XX only over
+//                 the other side, nothing after ?
 //==============================================================================================
 
 import { table_update } from 'rs7-shared/table_update'
 import { write_logging } from 'rs7-shared/write_logging'
+import { BID_PASS } from '@/src/root/constants/constants_other'
 //
 //  Errors and Messages
 //
@@ -127,7 +133,12 @@ const VALIDVALUES = [
   '7S',
   '7NT'
 ]
-const SPECIALBIDS = ['PASS', 'X', 'XX', '?']
+//
+// Auction rules (fixed by the laws of bridge)
+//
+const PASSES_TO_END_AFTER_BID = 3
+const PASSES_TO_END_WITHOUT_BID = 4
+const MAX_LEADING_BLANKS = 3
 
 export async function Action(_prevState: StateSetup, formData: FormData): Promise<StateSetup> {
   const functionName = 'Action_MaintBidding'
@@ -196,13 +207,20 @@ export async function Action(_prevState: StateSetup, formData: FormData): Promis
   // ----------------------------------------------------------------------
   function checkValidValues() {
     //
-    // Counts
+    // Auction so far
     //
     let highestValidIndex = -1
-    let noMoreBids = false
+    let auctionStarted = false
+    let blankFound = false
+    let questionFound = false
     let consecutivePasses = 0
     //
-    //  Lop through all values
+    // Last call other than PASS (a bid, X or XX) and the seat position it was made from
+    //
+    let lastCall = ''
+    let lastCallIndex = -1
+    //
+    //  Loop through all values
     //
     values.forEach((bid, index) => {
       //
@@ -210,67 +228,103 @@ export async function Action(_prevState: StateSetup, formData: FormData): Promis
       //
       const biddingName = bidding_names[index] as keyof StateSetup['errors']
       //
-      // PASS counts
+      // Blanks before the first call mean the dealer is not North
       //
-      if (bid === 'PASS') {
-        consecutivePasses++
-      } else {
-        consecutivePasses = 0
-      }
-      //
-      //  Ignore empty bid
-      //
-      if (bid === '' || !bid || consecutivePasses === 3) {
-        noMoreBids = true
+      if (!bid) {
+        if (auctionStarted) blankFound = true
         return
       }
+      //
+      // The first call must be in the first round
+      //
+      if (!auctionStarted && index > MAX_LEADING_BLANKS) {
+        setError(biddingName, 'Start in round 1', 'The bidding must start in round 1')
+      }
+      auctionStarted = true
       //
       // If an empty bid has been encountered, no further bids can be made
       //
-      if (noMoreBids && bid !== '') {
-        errors[biddingName] = 'No further bids'
-        message = 'Bids stopped after an empty bid'
-        ok = false
+      if (blankFound) {
+        setError(biddingName, 'No further bids', 'Bids stopped after an empty bid')
         return
       }
       //
-      // If three consecutive passes have been encountered
+      // The question mark is the call being asked for, so nothing follows it
       //
-      if (consecutivePasses > 3) {
-        errors[biddingName] = '3 passes already'
-        message = 'Cannot bid after three consecutive passes'
-        ok = false
+      if (questionFound) {
+        setError(biddingName, 'No bids after ?', 'The ? must be the last entry')
         return
       }
       //
-      // Check if the bid is in SPECIALBIDS
+      // Three passes end the auction once there is a bid, four when nobody has bid
       //
-      if (SPECIALBIDS.includes(bid)) return
+      const passesToEnd = lastCall === '' ? PASSES_TO_END_WITHOUT_BID : PASSES_TO_END_AFTER_BID
+      if (consecutivePasses >= passesToEnd) {
+        setError(biddingName, 'Auction is over', `Cannot bid after ${passesToEnd} consecutive passes`)
+        return
+      }
+      //
+      // Question mark and PASS
+      //
+      if (bid === '?') {
+        questionFound = true
+        return
+      }
+      if (bid === BID_PASS) {
+        consecutivePasses++
+        return
+      }
+      consecutivePasses = 0
+      //
+      // Seats alternate between the two sides, so an odd distance is the other side
+      //
+      const lastCallByOtherSide = lastCallIndex !== -1 && (index - lastCallIndex) % 2 === 1
+      const lastCallIsBid = VALIDVALUES.includes(lastCall)
+      //
+      // X needs a bid by the other side, XX needs an X by the other side
+      //
+      if (bid === 'X' || bid === 'XX') {
+        const allowed = bid === 'X' ? lastCallIsBid : lastCall === 'X'
+        if (!allowed || !lastCallByOtherSide) {
+          const reason = bid === 'X' ? 'No bid to double' : 'No X to redouble'
+          setError(biddingName, reason, `${bid} is not allowed here`)
+        }
+        lastCall = bid
+        lastCallIndex = index
+        return
+      }
       //
       // Check if the bid is in VALIDVALUES
       //
       const validIndex = VALIDVALUES.indexOf(bid)
       if (validIndex === -1) {
-        errors[biddingName] = `Invalid bid`
-        message = 'Invalid bids'
-        ok = false
+        setError(biddingName, 'Invalid bid', 'Invalid bids')
         return
       }
+      lastCall = bid
+      lastCallIndex = index
       //
-      // Ensure bids are non-descending
+      // Each bid must be higher than the one before
       //
       if (validIndex <= highestValidIndex) {
-        errors[biddingName] = `Bid out of sequence`
-        message = 'Bids out of sequence'
-        ok = false
+        setError(biddingName, 'Bid out of sequence', 'Bids out of sequence')
         return
       }
-
       //
       // Update the highest valid index
       //
       highestValidIndex = validIndex
     })
+  }
+
+  // ----------------------------------------------------------------------
+  // setError — record an error against one entry and stop the update
+  //   Params: biddingName — the entry; error — text under it; formMessage — text for the form
+  // ----------------------------------------------------------------------
+  function setError(biddingName: keyof StateSetup['errors'], error: string, formMessage: string): void {
+    errors[biddingName] = error
+    message = formMessage
+    ok = false
   }
 
   // ----------------------------------------------------------------------

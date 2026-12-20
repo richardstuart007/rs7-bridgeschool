@@ -17,11 +17,14 @@
 //  3) CHANGE HISTORY
 //    2026-12-19 — qq_ans passed to table_update as an array; as '{a,b}' text, an answer
 //                 containing a comma was split into two answers
+//    2026-12-20 — the same answer twice is refused (capitals and outer spaces ignored); an
+//                 answer that is only the word pass is saved as PASS
 //==============================================================================================
 
 import { z } from 'zod'
 import { table_update } from 'rs7-shared/table_update'
 import { write_logging } from 'rs7-shared/write_logging'
+import { BID_PASS } from '@/src/root/constants/constants_other'
 // ----------------------------------------------------------------------
 //  Update Setup
 // ----------------------------------------------------------------------
@@ -54,7 +57,9 @@ export async function Action(_prevState: StateSetup, formData: FormData): Promis
   const qq_ans: string[] = []
   const qq_points: string[] = []
   for (let i = 0; formData.has(`qq_ans${i}`) || formData.has(`qq_points${i}`); i++) {
-    qq_ans.push((formData.get(`qq_ans${i}`) as string) || '')
+    const answer = (formData.get(`qq_ans${i}`) as string) || ''
+    const isPass = answer.trim().toUpperCase() === BID_PASS
+    qq_ans.push(isPass ? BID_PASS : answer)
     qq_points.push((formData.get(`qq_points${i}`) as string) || '0')
   }
   const validatedFields = Setup.safeParse({ qq_ans, qq_points })
@@ -87,6 +92,21 @@ export async function Action(_prevState: StateSetup, formData: FormData): Promis
   if (validAnswersCount < 2) {
     errors.qq_ans = errors.qq_ans || []
     errors.qq_ans.push('At least two answers are required.')
+  }
+  //
+  // Refuse the same answer twice, ignoring capitals and leading or trailing spaces
+  //
+  const answersSeen = new Set<string>()
+  const answersReported = new Set<string>()
+  for (const answer of qq_ans) {
+    const answerKey = answer.trim().toUpperCase()
+    if (answerKey === '') continue
+    if (answersSeen.has(answerKey) && !answersReported.has(answerKey)) {
+      errors.qq_ans = errors.qq_ans || []
+      errors.qq_ans.push(`Duplicate answer: ${answer.trim()}`)
+      answersReported.add(answerKey)
+    }
+    answersSeen.add(answerKey)
   }
   //
   // Return validation errors if any exist

@@ -45,6 +45,10 @@ export const QUIZ_EXPORT_SETS: QuizExport_Set[] = [
 //
 export const QQ_RFID_NONE = 0
 //
+//  The one way a pass is stored, in the bidding (qq_rounds) and as an answer (qq_ans)
+//
+export const BID_PASS = 'PASS'
+//
 //  Quiz Export — sb_level values never exported, in any set (hardcoded for now, agreed 2026-12-18)
 //
 export const QUIZ_EXPORT_EXCLUDED_LEVELS = ['Random']

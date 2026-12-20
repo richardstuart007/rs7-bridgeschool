@@ -19,6 +19,7 @@ import { useFormStatus } from 'react-dom'
 import { Action } from '@/src/ui/admin/questions/bidding/form-action'
 import type { table_Questions } from '@/src/lib/tables/definitions'
 import { MyInput } from 'rs7-shared/MyInput'
+import { BID_PASS } from '@/src/root/constants/constants_other'
 
 const bidding_names = [
   'R1B1',
@@ -137,7 +138,7 @@ export default function Form({ record, onSuccess, shouldCloseOnUpdate = true }: 
     //
     // Remove any invalid characters (characters not in values_valid)
     //
-    if (newValue === 'P') newValue = 'PASS'
+    if (newValue === 'P') newValue = BID_PASS
     //
     // Get the current value for the selected suit (hand)
     //
